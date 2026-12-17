@@ -381,6 +381,8 @@ struct App {
     focus_monitor: isize,
     /// A bar button asked this monitor to show this workspace.
     monitor_request: Option<(isize, usize)>,
+    /// With exclusive workspaces, the request also moves focus to that monitor.
+    follow_request: bool,
     drag: Option<resize::Drag>,
     mouse_drag: Option<resize::MouseDrag>,
     /// The gap toggle-gaps turned off, to put back.
@@ -1699,6 +1701,7 @@ pub fn run() {
             monitor_workspace: HashMap::new(),
             focus_monitor: 0,
             monitor_request: None,
+            follow_request: false,
             drag: None,
             mouse_drag: None,
             gaps_before: (0, 0),

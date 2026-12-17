@@ -159,7 +159,7 @@ pub(super) unsafe fn create(font: HFONT, brush: HBRUSH) -> HWND {
         172,
         32,
     );
-    child(hwnd,"STATIC","Choose a preset or select a desktop and set its name. Workspace switching\r\naffects all monitors together.",0,0,24,446,748,42);
+    child(hwnd,"STATIC","Choose a preset or select a desktop and set its name. Workspace switching\r\naffects all monitors together, unless Workspaces per monitor is on.",0,0,24,446,748,42);
     for (id, label, x, w) in [
         (211, "Apply bar settings", 24, 220),
         (212, "Restore defaults", 260, 240),

@@ -239,8 +239,12 @@ They are kept unless you run
   **Super + Shift + number** moves the focused window there. They are Omarchy
   Overlay's own, not Windows virtual desktops: windows of the other workspaces wait
   off-screen and still appear in Alt+Tab and on the taskbar, and choosing one shows
-  its workspace. All monitors switch together. Pausing or exiting puts every window
-  back.
+  its workspace. All monitors switch together, unless **Workspaces per monitor** is
+  on (**Menu > Setup > Tiling > Layout**): then each monitor switches on its own.
+  With **One monitor per workspace number** also on, a number belongs to one monitor:
+  **Super + 3** on another monitor goes to the monitor that has workspace 3 and shows
+  it there, and **Super + Shift + 3** sends the window to that monitor (the silent
+  bind leaves you where you are). Pausing or exiting puts every window back.
 - **Super + mouse wheel** goes to the previous or next workspace, as on Omarchy.
   It works with the Super keys on, not in the **Ctrl+Alt keys only** keymap.
 - **Volume, brightness and more:** binds.conf can use `volume-up`, `volume-down`,

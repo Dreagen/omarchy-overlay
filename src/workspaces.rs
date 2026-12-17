@@ -3,6 +3,7 @@
 //! the left edge of the screen. Each one is in the placement journal before it moves, so exit and
 //! crash recovery bring every window back.
 use super::*;
+use crate::workspace_owner;
 pub(super) struct Parked {
     workspace: usize,
     /// Where the window was when it was parked.
@@ -24,6 +25,27 @@ const MOVE: u32 = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
 /// The monitor a parked window came from.
 unsafe fn parked_monitor(parked: &Parked) -> isize {
     MonitorFromRect(&parked.rect, MONITOR_DEFAULTTONEAREST) as isize
+}
+/// The work area `[left, top, right, bottom]` of a monitor.
+unsafe fn work_of(monitor: isize) -> Option<[i32; 4]> {
+    settings::displays()
+        .into_iter()
+        .find(|display| display.monitor as isize == monitor)
+        .map(|display| [display.work.x, display.work.y, display.work.x + display.work.w, display.work.y + display.work.h])
+}
+/// The connected monitors, left to right.
+unsafe fn monitors_left_to_right() -> Vec<isize> {
+    let mut displays = settings::displays();
+    displays.sort_by_key(|display| (display.work.x, display.work.y));
+    displays.into_iter().map(|display| display.monitor as isize).collect()
+}
+/// Where a monitor remembers the window to focus on a workspace.
+fn focus_slot(per_monitor: bool, monitor: isize, workspace: usize) -> usize {
+    if per_monitor {
+        (monitor as usize) << 4 | workspace
+    } else {
+        workspace
+    }
 }
 fn handoff_path(directory: &Path) -> PathBuf {
     directory.join("workspace-handoff.json")
@@ -53,6 +75,10 @@ impl App {
         true
     }
     unsafe fn unpark(&mut self, key: isize) {
+        self.unpark_to(key, None);
+    }
+    /// Brings a parked window back, onto `monitor` when it was parked from another one.
+    unsafe fn unpark_to(&mut self, key: isize, monitor: Option<isize>) {
         let Some(parked) = self.parked.remove(&key) else {
             return;
         };
@@ -61,9 +87,15 @@ impl App {
             return;
         }
         if IsIconic(hwnd) == 0 {
+            let (mut left, mut top) = (parked.rect.left, parked.rect.top);
+            let from = parked_monitor(&parked);
+            if let Some((source, target)) = monitor.filter(|&m| m != from).and_then(|m| Some((work_of(from)?, work_of(m)?))) {
+                let rect = [parked.rect.left, parked.rect.top, parked.rect.right, parked.rect.bottom];
+                [left, top, ..] = workspace_owner::translate(rect, source, target);
+            }
             // Synchronous where possible: the tiling pass that follows reads the window's monitor.
             let wait = if responsive(hwnd) { 0 } else { SWP_ASYNCWINDOWPOS };
-            SetWindowPos(hwnd, null_mut(), parked.rect.left, parked.rect.top, 0, 0, MOVE | wait);
+            SetWindowPos(hwnd, null_mut(), left, top, 0, 0, MOVE | wait);
         }
         if parked.fresh && self.saved.remove(&key).is_some() {
             RemovePropW(hwnd, wide(PLACEMENT_OWNER).as_ptr());
@@ -74,7 +106,8 @@ impl App {
     }
     fn report_occupied(&mut self) {
         self.parked.retain(|&key, _| unsafe { IsWindow(key as HWND) } != 0);
-        let per_monitor = self.config.per_monitor_workspaces;
+        // With exclusive workspaces a number names one workspace, whichever monitor it is on.
+        let per_monitor = self.config.per_monitor_workspaces && !self.config.exclusive();
         let focus = self.focus_monitor;
         let occupied = self
             .parked
@@ -102,6 +135,38 @@ impl App {
         }
         MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) as isize
     }
+    /// Exclusive workspaces: the home of every hidden workspace that holds windows, the
+    /// monitor they were parked from (the lowest handle if they came from several).
+    unsafe fn hidden_homes(&self) -> HashMap<usize, isize> {
+        let mut homes: HashMap<usize, isize> = HashMap::new();
+        for parked in self.parked.values() {
+            let monitor = parked_monitor(parked);
+            homes.entry(parked.workspace).and_modify(|home| *home = (*home).min(monitor)).or_insert(monitor);
+        }
+        homes
+    }
+    /// Exclusive workspaces: who `workspace` is for when `monitor` asks for it.
+    unsafe fn owner_of(&self, monitor: isize, workspace: usize) -> workspace_owner::Outcome {
+        workspace_owner::resolve(&self.monitor_workspace, &self.hidden_homes(), monitor, workspace)
+    }
+    /// Exclusive workspaces: the pointer goes to the middle of the monitor's work area, so
+    /// an empty monitor can be the focused one.
+    unsafe fn point_at(&self, monitor: isize) {
+        if let Some([left, top, right, bottom]) = work_of(monitor) {
+            SetCursorPos((left + right) / 2, (top + bottom) / 2);
+        }
+    }
+    /// Exclusive workspaces: focuses what `monitor` shows (the window last used there, else
+    /// its top window, else the desktop) after the pointer went there.
+    unsafe fn focus_shown_on(&mut self, monitor: isize, workspace: usize) {
+        let remembered = self
+            .workspace_focus
+            .get(&focus_slot(true, monitor, workspace))
+            .copied()
+            .filter(|&key| IsWindow(key as HWND) != 0 && !self.parked.contains_key(&key));
+        let target = remembered.or_else(|| self.shown_on(monitor as HMONITOR).first().map(|&hwnd| hwnd as isize));
+        self.focus_or_desktop(target);
+    }
     /// The workspace a monitor shows: its own with per-monitor workspaces, else the one
     /// every monitor shows.
     pub(super) fn workspace_of(&self, monitor: isize) -> usize {
@@ -116,6 +181,7 @@ impl App {
     pub(super) unsafe fn workspace_clicked(&mut self, workspace: usize, monitor: isize) {
         if self.config.per_monitor_workspaces {
             self.monitor_request = Some((monitor, workspace));
+            self.follow_request = false;
             self.tick();
         } else if crate::desktops::select(workspace) {
             self.tick();
@@ -131,6 +197,8 @@ impl App {
         }
         self.monitor_workspace.clear();
         self.focus_monitor = 0;
+        self.monitor_request = None;
+        self.follow_request = false;
         self.report_occupied();
         bar::set_monitor_workspaces(HashMap::new());
         self.dirty = true;
@@ -174,7 +242,16 @@ impl App {
         // Per-monitor workspaces (Omarchy's model): only the monitor in use switches, and
         // moving to another monitor shows its workspace without switching anything.
         let per_monitor = self.config.per_monitor_workspaces;
-        if per_monitor {
+        let exclusive = self.config.exclusive();
+        if exclusive {
+            // A monitor owns the number it shows: forget unplugged ones, and give new ones
+            // a number no other monitor shows or holds windows in.
+            let live = monitors_left_to_right();
+            workspace_owner::prune(&mut self.monitor_workspace, &live);
+            let reserved: Vec<usize> = self.hidden_homes().into_keys().collect();
+            let focus = self.focus_monitor_now();
+            workspace_owner::seed(&mut self.monitor_workspace, &live, focus, self.workspace, &reserved, crate::desktops::LIMIT);
+        } else if per_monitor {
             // Every monitor starts out showing the workspace shown now, so one that was
             // never focused keeps its own number when another switches.
             for display in settings::displays() {
@@ -182,8 +259,20 @@ impl App {
             }
         }
         let request = self.monitor_request.take().filter(|_| per_monitor);
+        let follow = std::mem::take(&mut self.follow_request) && per_monitor;
         let mut monitor = if per_monitor { self.focus_monitor_now() } else { 0 };
-        if let Some((asked, workspace)) = request {
+        // The monitor focus moves to, with exclusive workspaces, when another one has the number.
+        let mut jump = None;
+        if let Some((mut asked, workspace)) = request {
+            if follow {
+                jump = Some(asked);
+            }
+            if exclusive {
+                if let workspace_owner::Outcome::GoTo(home) = self.owner_of(asked, workspace) {
+                    asked = home;
+                    jump = Some(home);
+                }
+            }
             // A bar button: that bar's monitor switches, whichever monitor has focus.
             monitor = asked;
             self.focus_monitor = asked;
@@ -193,7 +282,11 @@ impl App {
         }
         if per_monitor && request.is_none() && monitor != self.focus_monitor {
             self.focus_monitor = monitor;
-            let shown = *self.monitor_workspace.entry(monitor).or_insert(self.workspace);
+            let shown = if exclusive {
+                self.workspace_of(monitor)
+            } else {
+                *self.monitor_workspace.entry(monitor).or_insert(self.workspace)
+            };
             let requested = next != self.workspace;
             self.workspace = shown;
             if !requested || next == shown {
@@ -202,7 +295,22 @@ impl App {
                 return;
             }
         }
+        if exclusive && request.is_none() && next != self.workspace {
+            if let workspace_owner::Outcome::GoTo(home) = self.owner_of(monitor, next) {
+                monitor = home;
+                jump = Some(home);
+                self.focus_monitor = home;
+                self.workspace = self.workspace_of(home);
+            }
+        }
+        if let Some(home) = jump {
+            self.point_at(home);
+        }
         if next == self.workspace {
+            if let Some(home) = jump {
+                self.focus_shown_on(home, next);
+                self.report_occupied();
+            }
             return;
         }
         let old = std::mem::replace(&mut self.workspace, next);
@@ -210,7 +318,7 @@ impl App {
             self.monitor_workspace.insert(monitor, next);
         }
         // Focus is remembered per workspace, and per monitor when monitors switch alone.
-        let slot = |workspace: usize| if per_monitor { (monitor as usize) << 4 | workspace } else { workspace };
+        let slot = |workspace: usize| focus_slot(per_monitor, monitor, workspace);
         if !self.parked.contains_key(&foreground) {
             self.workspace_focus.insert(slot(old), foreground);
         }
@@ -222,17 +330,19 @@ impl App {
             }
         }
         // EnumWindows runs top to bottom, so the first window back is the one that was on top.
+        // With exclusive workspaces the number has one home, so every window parked for it
+        // comes back, onto this monitor if it was parked from another.
         let back: Vec<isize> = found
             .iter()
             .copied()
             .filter(|key| {
                 self.parked
                     .get(key)
-                    .is_some_and(|p| p.workspace == next && (!per_monitor || parked_monitor(p) == monitor))
+                    .is_some_and(|p| p.workspace == next && (!per_monitor || exclusive || parked_monitor(p) == monitor))
             })
             .collect();
         for &key in &back {
-            self.unpark(key);
+            self.unpark_to(key, exclusive.then_some(monitor));
         }
         self.show_returned_groups(&back);
         let target = self
@@ -257,6 +367,10 @@ impl App {
     /// `silent`, goes there with it.
     pub(super) unsafe fn move_to_workspace(&mut self, workspace: usize, silent: bool) {
         let hwnd = GetForegroundWindow();
+        if self.config.exclusive() {
+            self.move_to_owned_workspace(hwnd, workspace, silent);
+            return;
+        }
         if !self.active || workspace == self.workspace || !self.park(hwnd, workspace) {
             return;
         }
@@ -274,6 +388,73 @@ impl App {
         } else {
             self.workspace_focus.insert(workspace, key);
             crate::desktops::select(workspace);
+        }
+        self.dirty = true;
+        self.tick();
+        bar::poll();
+    }
+    /// Super+Shift+number with exclusive workspaces: the window goes to the monitor that
+    /// has the workspace (its home) and, unless `silent`, focus goes there with it. A
+    /// number nobody has is taken by the window's own monitor.
+    unsafe fn move_to_owned_workspace(&mut self, hwnd: HWND, workspace: usize, silent: bool) {
+        use workspace_owner::Outcome;
+        let origin = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) as isize;
+        let key = hwnd as isize;
+        let outcome = self.owner_of(origin, workspace);
+        if !self.active || outcome == Outcome::Here {
+            return;
+        }
+        let home = match outcome {
+            Outcome::GoTo(home) => home,
+            _ => origin,
+        };
+        let shown_there = home != origin && self.monitor_workspace.get(&home) == Some(&workspace);
+        if shown_there {
+            // The workspace is on screen on its home monitor: the window goes straight there.
+            let displays = settings::displays();
+            let (Some(from), Some(to)) =
+                (displays.iter().find(|d| d.monitor as isize == origin), displays.iter().find(|d| d.monitor as isize == home))
+            else {
+                return;
+            };
+            if !self.movable(hwnd) || !responsive(hwnd) || !self.move_to_display(hwnd, from.work, to) {
+                return;
+            }
+        } else {
+            if !self.park(hwnd, workspace) {
+                return;
+            }
+            // The group's hidden windows go with the one shown.
+            let members: Vec<isize> =
+                self.groups.iter().filter(|g| g.members.contains(&key)).flat_map(|g| g.members.clone()).collect();
+            for &member in members.iter().filter(|m| **m != key) {
+                self.park(member as HWND, workspace);
+            }
+            if home != origin {
+                // Parked from the home monitor, so the workspace brings it back there.
+                if let (Some(from), Some(to)) = (work_of(origin), work_of(home)) {
+                    for moved in self.parked.iter_mut().filter(|(k, _)| **k == key || members.contains(k)) {
+                        let r = moved.1.rect;
+                        let [left, top, right, bottom] = workspace_owner::translate([r.left, r.top, r.right, r.bottom], from, to);
+                        moved.1.rect = RECT { left, top, right, bottom };
+                    }
+                }
+            }
+            self.order.retain(|other| *other != key);
+        }
+        self.report_occupied();
+        if silent {
+            let beside = self.shown_on(origin as HMONITOR).first().map(|&other| other as isize);
+            self.focus_or_desktop(beside);
+        } else {
+            self.workspace_focus.insert(focus_slot(true, home, workspace), key);
+            if home == origin {
+                // A number nobody has: this monitor switches to it with the window.
+                crate::desktops::select(workspace);
+            } else {
+                self.monitor_request = Some((home, workspace));
+                self.follow_request = true;
+            }
         }
         self.dirty = true;
         self.tick();
@@ -318,6 +499,13 @@ impl App {
         self.workspace = handoff.workspace;
         crate::desktops::select_quiet(handoff.workspace);
         self.monitor_workspace = handoff.monitors.into_iter().collect();
+        if self.config.exclusive() {
+            // Another copy may have run without the option: no two monitors keep one number.
+            let live = monitors_left_to_right();
+            workspace_owner::prune(&mut self.monitor_workspace, &live);
+            let focus = self.focus_monitor_now();
+            workspace_owner::dedupe(&mut self.monitor_workspace, focus, &live, crate::desktops::LIMIT);
+        }
         for p in handoff.parked {
             let [left, top, right, bottom] = p.rect;
             let rect = RECT { left, top, right, bottom };
@@ -331,6 +519,8 @@ impl App {
         self.workspace_focus.clear();
         self.monitor_workspace.clear();
         self.focus_monitor = 0;
+        self.monitor_request = None;
+        self.follow_request = false;
         crate::desktops::set_occupied(0);
     }
 }

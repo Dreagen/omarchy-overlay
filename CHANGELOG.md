@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- New: with **Workspaces per monitor** on, **One monitor per workspace number**
+  (off by default) gives each workspace number to one monitor. **Super + N**, the
+  bar's workspace buttons, the former and next/previous workspace keys and the
+  **Super + wheel** on another monitor go to the monitor that has N and show it
+  there, without moving any window; **Super + Shift + N** sends the window to that
+  monitor and goes with it. Alt+Tab or the taskbar choosing a window on a hidden
+  workspace still switches the monitor it was parked from.
 - New, experimental: shell mode. `OmarchyShell.exe` replaces Explorer as your
   account's Windows shell, starts the overlay, draws the wallpaper and hands the
   overlay's bar the screen edge. Turn it on or off with **Trigger > Toggle > Shell

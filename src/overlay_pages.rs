@@ -875,7 +875,7 @@ impl App {
                         rows.push(Row::new(TRASH, workspace_ui::entry_label(entry), Act::Choose("ws-remove", i.to_string())));
                     }
                 }
-                rows.push(info("Choices stay on this PC. Specific desktop/display choices override broader ones. Workspaces switch every monitor together."));
+                rows.push(info("Choices stay on this PC. Specific desktop/display choices override broader ones. Workspaces switch every monitor together, unless Workspaces per monitor is on."));
                 rows
             }
             "lock-screen" => vec![
@@ -1003,6 +1003,12 @@ impl App {
                     Row::new(DESKTOP, "Workspaces per monitor", Act::Choose("layout", "per-monitor".into()))
                         .checked(self.config.per_monitor_workspaces),
                 );
+                if self.config.per_monitor_workspaces {
+                    rows.push(
+                        Row::new(DESKTOP, "One monitor per workspace number", Act::Choose("layout", "exclusive".into()))
+                            .checked(self.config.exclusive_workspaces),
+                    );
+                }
                 rows.push(
                     Row::new(OPTION, "Remember layout, main share and gap for each set of monitors", Act::Choose("layout", "displays".into()))
                         .checked(self.config.remember_displays),
@@ -2427,6 +2433,15 @@ impl App {
                 c.per_monitor_workspaces = !c.per_monitor_workspaces;
                 // Every hidden window comes back first, so none is left on a workspace
                 // the new setting no longer shows.
+                self.reset_workspaces();
+                self.commit(c);
+                true
+            }
+            "layout" if value == "exclusive" => {
+                let mut c = self.config.clone();
+                c.exclusive_workspaces = !c.exclusive_workspaces;
+                // Every monitor starts again with its own number, so no window stays parked
+                // on a workspace that the new setting gives to another monitor.
                 self.reset_workspaces();
                 self.commit(c);
                 true

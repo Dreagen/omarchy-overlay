@@ -188,7 +188,7 @@ pub(super) unsafe fn fill(app: &App, index: Option<usize>) {
     InvalidateRect(list, null(), 1);
     select(app, index);
     let exit = text(app, 5);
-    set_text(GetDlgItem(app.help,9),&format!("Restore and exit: {}. The dashboard and tray also provide Restore desktop and exit.\r\nWorkspace shortcuts switch every monitor together.",if exit.is_empty(){"keyboard action disabled"}else{&exit}));
+    set_text(GetDlgItem(app.help,9),&format!("Restore and exit: {}. The dashboard and tray also provide Restore desktop and exit.\r\nWorkspace shortcuts switch every monitor together, unless Workspaces per monitor is on.",if exit.is_empty(){"keyboard action disabled"}else{&exit}));
 }
 pub(super) unsafe fn command(app: &mut App, id: usize, notification: usize) {
     let index = selected(app.help).min(ACTIONS.len());
