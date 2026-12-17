@@ -1483,7 +1483,7 @@ unsafe fn paint(state: &State, hwnd: HWND) {
             left: left * scale / 96,
             right: right * scale / 96,
             top: 0,
-            bottom: bounds.bottom - 1,
+            bottom: bounds.bottom,
         };
         SetTextColor(dc, color);
         DrawTextW(
@@ -1609,15 +1609,6 @@ unsafe fn paint(state: &State, hwnd: HWND) {
             );
         }
     }
-    let line = CreateSolidBrush(palette.border);
-    let rule = RECT {
-        left: 0,
-        top: bounds.bottom - 1,
-        right: bounds.right,
-        bottom: bounds.bottom,
-    };
-    FillRect(dc, &rule, line);
-    DeleteObject(line);
     BitBlt(screen, 0, 0, bounds.right, bounds.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old_font);
     SelectObject(dc, previous_bitmap);

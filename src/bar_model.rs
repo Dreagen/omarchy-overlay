@@ -266,6 +266,8 @@ pub fn omarchy_glyph(module: Module, active: bool, status: &str) -> Option<char>
         Some(icons[i])
     };
     match module {
+        // Omarchy's logo is a private font; the Arch logo is the nearest in the Nerd Font.
+        Module::Menu => Some('\u{f303}'),
         Module::SystemTray => Some('\u{f053}'),
         Module::Sound if status.starts_with("MUTE") => Some('\u{f0581}'),
         Module::Sound => Some('\u{f028}'),
@@ -588,7 +590,8 @@ mod tests {
             Some('\u{f0085}')
         );
         assert_eq!(omarchy_glyph(Module::Power, false, "AC"), None);
-        assert_eq!(omarchy_glyph(Module::Menu, false, ""), None);
+        assert_eq!(omarchy_glyph(Module::Menu, false, ""), Some('\u{f303}'));
+        assert_eq!(omarchy_glyph(Module::Clock, false, ""), None);
     }
     #[test]
     fn old_profiles_keep_text_and_native_task_icons() {
