@@ -82,6 +82,8 @@ mod vscode_theme;
 mod windows;
 #[cfg(any(windows, test))]
 mod workspace_layouts;
+#[cfg(any(windows, test))]
+mod workspace_owner;
 
 fn main() {
     #[cfg(windows)]

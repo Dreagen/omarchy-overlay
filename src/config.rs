@@ -75,6 +75,9 @@ pub struct Config {
     pub lock_after: u32,
     /// Omarchy's per-monitor workspaces: each monitor switches on its own.
     pub per_monitor_workspaces: bool,
+    /// With per-monitor workspaces: a workspace number belongs to one monitor, and asking
+    /// for it on another goes to that monitor.
+    pub exclusive_workspaces: bool,
     /// Omarchy's single-window aspect ratio: a lone tile stays a centred square.
     pub single_window_square: bool,
     /// The menu opened once at the first start, as a welcome; later starts stay quiet.
@@ -126,6 +129,10 @@ pub const TRANSPARENCY: &[(&str, &str, u8, u8, &str)] = &[
     ("glassy", "Glassy windows (75% and Acrylic)", 75, 75, "acrylic"),
 ];
 impl Config {
+    /// One monitor per workspace number; only meaningful with per-monitor workspaces.
+    pub fn exclusive(&self) -> bool {
+        self.per_monitor_workspaces && self.exclusive_workspaces
+    }
     /// Sets one of the TRANSPARENCY modes; false for an unknown id.
     pub fn set_transparency(&mut self, id: &str) -> bool {
         let Some(&(_, _, active, inactive, material)) = TRANSPARENCY.iter().find(|m| m.0 == id) else {
@@ -200,6 +207,7 @@ impl Default for Config {
             screensaver_after: 0,
             lock_after: 0,
             per_monitor_workspaces: false,
+            exclusive_workspaces: false,
             single_window_square: false,
             welcomed: false,
             keymap: "both".into(),
@@ -386,6 +394,15 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exclusive_workspaces_are_off_by_default_and_need_per_monitor_workspaces() {
+        let c: Config = serde_json::from_str("{}").unwrap();
+        assert!(!c.exclusive_workspaces && !c.exclusive());
+        let mut c = Config { exclusive_workspaces: true, ..Config::default() };
+        assert!(!c.exclusive());
+        c.per_monitor_workspaces = true;
+        assert!(c.exclusive());
+    }
     #[test]
     fn transparency_modes_set_and_read_back() {
         let mut c = Config::default();
