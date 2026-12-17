@@ -709,9 +709,7 @@ impl State {
             if module == Workspaces {
                 if let Some(s) = &self.desktop {
                     let current = self.monitor_workspaces.get(&(monitor as isize)).copied().unwrap_or(s.current);
-                    let page = self.config.workspace_labels.len().min(4);
-                    let start = current / page * page;
-                    for i in start..(start + page).min(s.ids.len().max(current + 1)) {
+                    for i in 0..s.ids.len().max(current + 1) {
                         let label = self
                             .config
                             .workspace_labels
