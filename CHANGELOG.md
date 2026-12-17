@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Changed: the bar looks closer to Omarchy's. The grey line under it is gone, the
+  menu icon is the Arch logo from the Nerd Font, and the workspace buttons list every
+  workspace instead of four at a time.
+- New: two clock formats, **Weekday name + time** in 24 and 12 hour ("Friday
+  14:42", as Omarchy's), under the bar's clock choices.
 - New: with **Workspaces per monitor** on, **One monitor per workspace number**
   (off by default) gives each workspace number to one monitor. **Super + N**, the
   bar's workspace buttons, the former and next/previous workspace keys and the

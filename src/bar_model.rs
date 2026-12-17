@@ -1,13 +1,15 @@
 //! Portable bar preferences and collision-free geometry shared by paint and hit testing.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-pub const CLOCK_FORMATS: [(&str, &str); 6] = [
+pub const CLOCK_FORMATS: [(&str, &str); 8] = [
     ("time", "Time — 24 hour"),
     ("day-time", "Day + time — 24 hour"),
     ("date-time", "Date + time — 24 hour"),
     ("time-12h", "Time — 12 hour (AM/PM)"),
     ("day-time-12h", "Day + time — 12 hour"),
     ("date-time-12h", "Date + time — 12 hour"),
+    ("weekday-time", "Weekday name + time — 24 hour (Omarchy's)"),
+    ("weekday-time-12h", "Weekday name + time — 12 hour"),
 ];
 pub fn clock_label(format: &str, date: [u16; 3], weekday: u16, hour: u16, minute: u16) -> String {
     let time = if format.ends_with("-12h") {
@@ -26,6 +28,10 @@ pub fn clock_label(format: &str, date: [u16; 3], weekday: u16, hour: u16, minute
     match format.strip_suffix("-12h").unwrap_or(format) {
         "time" => time,
         "date-time" => format!("{:04}-{:02}-{:02}  {time}", date[0], date[1], date[2]),
+        "weekday-time" => format!(
+            "{} {time}",
+            ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][weekday as usize % 7]
+        ),
         _ => format!(
             "{} {:02}  {time}",
             ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][weekday as usize % 7],
@@ -570,6 +576,12 @@ mod tests {
             assert_eq!(c.display(m), DisplayMode::Icon, "{m:?}");
         }
         assert!(c.validate().is_ok());
+    }
+    #[test]
+    fn the_weekday_clock_reads_like_omarchys() {
+        assert_eq!(clock_label("weekday-time", [2025, 12, 19], 5, 14, 42), "Friday 14:42");
+        assert_eq!(clock_label("weekday-time-12h", [2025, 12, 19], 5, 14, 42), "Friday 2:42 PM");
+        assert_eq!(clock_label("day-time", [2025, 12, 19], 5, 14, 42), "FRI 19  14:42");
     }
     #[test]
     fn omarchy_glyphs_follow_status() {
