@@ -224,7 +224,7 @@ impl App {
         }
     }
     /// The windows on screen on a monitor, top of the z-order first.
-    unsafe fn shown_on(&self, monitor: HMONITOR) -> Vec<HWND> {
+    pub(super) unsafe fn shown_on(&self, monitor: HMONITOR) -> Vec<HWND> {
         workspaces::top_windows()
             .into_iter()
             .filter(|key| !self.parked.contains_key(key))
@@ -280,12 +280,20 @@ impl App {
             return;
         };
         let next = (index as i32 + direction).rem_euclid(displays.len() as i32) as usize;
+        if self.move_to_display(hwnd, displays[index].work, &displays[next]) {
+            SetForegroundWindow(hwnd);
+            self.dirty = true;
+        }
+    }
+    /// Moves a window from the work area `source` to the monitor `target`, keeping its place
+    /// relative to the work area. False when the window could not be saved or measured.
+    pub(super) unsafe fn move_to_display(&mut self, hwnd: HWND, source: Rect, target_display: &settings::Display) -> bool {
         if self.active && !self.snapshot(hwnd) {
-            return;
+            return false;
         }
         let mut rect: RECT = zeroed();
         if GetWindowRect(hwnd, &mut rect) == 0 {
-            return;
+            return false;
         }
         let target = layout::transfer(
             Rect {
@@ -294,8 +302,8 @@ impl App {
                 w: rect.right - rect.left,
                 h: rect.bottom - rect.top,
             },
-            displays[index].work,
-            displays[next].work,
+            source,
+            target_display.work,
         );
         if IsZoomed(hwnd) != 0 {
             ShowWindowAsync(hwnd, SW_RESTORE);
@@ -317,13 +325,12 @@ impl App {
             hwnd as isize,
             Route {
                 pid,
-                device: displays[next].device.clone(),
+                device: target_display.device.clone(),
                 pending: 6,
             },
         );
         position(hwnd, target);
-        SetForegroundWindow(hwnd);
-        self.dirty = true;
+        true
     }
     pub(super) unsafe fn pending_move(
         &mut self,
